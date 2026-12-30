@@ -25,7 +25,8 @@ FONT (Coolvetica Regular)
 
 DRUM PADS (MIDI note)
  Kick 36, Kick 2 35, Snare 38, Low Snare 40, Closed HH 42, Open HH 46, Open HH 2 44, Ride 51,
- Crash 49, Crash 2 57, Splash 55, Floor Tom 41, Low Tom 45, Mid Tom 47, High Tom 50.
+ Crash 49, Crash 2 57, Splash 55, Floor Tom 41, Low Tom 45, Mid Tom 47, High Tom 50,
+ Rim 37, Tom 48. Every note PocketDrums sends has a pad here.
 
 AI DYNAMICS
  Rule-based: accents and softens hits by their position in a 4/4 bar. 0% = your velocities untouched.

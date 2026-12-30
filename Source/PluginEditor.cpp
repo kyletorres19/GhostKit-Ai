@@ -86,7 +86,7 @@ GhostKitAudioProcessorEditor::GhostKitAudioProcessorEditor (GhostKitAudioProcess
     for (int i = 0; i < ghostkit::numPads; ++i)
         addAndMakeVisible (strips.add (new PadStrip (proc, i)));
 
-    setSize (780, 640);
+    setSize (1040, 640);
     startTimerHz (10);
 }
 
@@ -118,7 +118,7 @@ void GhostKitAudioProcessorEditor::resized()
     status.setBounds (420, 16, getWidth() - 436, 36);
 
     auto area = getLocalBounds().withTrimmedTop (72).reduced (8);
-    const int w = area.getWidth() / 3, h = area.getHeight() / 5;
+    const int w = area.getWidth() / 4, h = area.getHeight() / 5;
     for (int i = 0; i < strips.size(); ++i)
-        strips[i]->setBounds (area.getX() + (i % 3) * w, area.getY() + (i / 3) * h, w - 6, h - 6);
+        strips[i]->setBounds (area.getX() + (i % 4) * w, area.getY() + (i / 4) * h, w - 6, h - 6);
 }

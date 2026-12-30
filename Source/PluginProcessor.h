@@ -20,8 +20,11 @@ namespace ghostkit
         { "ftom",   "FLOOR TOM",     41, 3, 80.0f,  0.38f,  -3.0f,  0.4f },
         { "ltom",   "LOW TOM",       45, 3, 110.0f, 0.32f,  -3.0f,  0.25f },
         { "mtom",   "MID TOM",       47, 3, 145.0f, 0.27f,  -3.0f,  0.0f },
-        { "htom",   "HIGH TOM",      50, 3, 190.0f, 0.22f,  -3.0f, -0.3f } };
-    constexpr int numPads = 15;
+        { "htom",   "HIGH TOM",      50, 3, 190.0f, 0.22f,  -3.0f, -0.3f },
+        // appended last so existing pad order and saved projects stay the same
+        { "rim",    "RIM",           37, 1, 420.0f, 0.015f, -3.0f,  0.0f },
+        { "tom",    "TOM",           48, 3, 168.0f, 0.25f,  -3.0f, -0.15f } };
+    constexpr int numPads = 17;
     constexpr int numVoices = 24;
 }
 
