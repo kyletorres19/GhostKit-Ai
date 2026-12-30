@@ -1,52 +1,28 @@
 #pragma once
-
 #include <JuceHeader.h>
 
 namespace ghostkit
 {
-    constexpr int numPads   = 14;
-    constexpr int numVoices = 16;
-    constexpr int ghostNote = 40;                               // default ghost-note trigger (E1, GM numbering)
-
-    constexpr int padNotes[numPads] = { 36, 38, 42, 46, 44, 50, 47, 41, 49, 51, 55, 39, 57, 35 };   // default notes: kick, snare, closed hat, open hat, ride hat, high tom, mid tom, floor tom, crash, ride, splash, low snare, crash 2, kick 2
-    inline const char* const padIds[numPads]   = { "kick", "snare", "chat", "ohat", "rhat", "htom", "mtom", "ftom", "crash", "ride", "splash", "lsnare", "crash2", "kick2" };
-    inline const char* const padNames[numPads] = { "KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "RIDE HI-HAT", "HIGH TOM", "MID TOM", "FLOOR TOM", "CRASH", "RIDE", "SPLASH", "LOW SNARE", "CRASH 2", "KICK 2" };
-
-    // ---- MIDI CC mapping: 4 global targets + 5 per pad (volume, pan, tune, decay, mute) ----
-    constexpr int numCcTargets = 4 + numPads * 5;
-    constexpr int ccLearnBase  = 1000;      // learn-target ids >= this mean "learn CC for target (id - base)"
-
-    // Middle C = C3, so 36 = C1 and 40 = E1 (GM numbering)
-    inline juce::String midiNoteName (int note)
-    {
-        static const char* const names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        note = juce::jlimit (0, 127, note);
-        return juce::String (names[note % 12]) + juce::String (note / 12 - 2);
-    }
-
-    inline juce::String ccTargetId (int k)
-    {
-        static const char* const globals[4] = { "humanize", "ghostLevel", "ghostFreq", "bypass" };
-        static const char* const suffix[5]  = { "_vol", "_pan", "_tune", "_decay", "_mute" };
-
-        if (k < 4)
-            return globals[k];
-
-        const int p = (k - 4) / 5, j = (k - 4) % 5;
-        return juce::String (padIds[p]) + suffix[j];
-    }
-
-    inline juce::String ccTargetName (int k)
-    {
-        static const char* const globals[4] = { "HUMANIZE", "GHOST LEVEL", "GHOST FREQUENCY", "BYPASS (on / off)" };
-        static const char* const suffix[5]  = { "VOLUME", "PAN", "TUNE", "DECAY", "MUTE (on / off)" };
-
-        if (k < 4)
-            return globals[k];
-
-        const int p = (k - 4) / 5, j = (k - 4) % 5;
-        return juce::String (padNames[p]) + " " + suffix[j];
-    }
+    struct Pad { const char* id; const char* name; int note; int kind; float freq; float decay; float volDb; float pan; };
+    // kind: 0 kick, 1 snare, 2 hat, 3 tom, 4 cymbal
+    inline const Pad pads[] = {
+        { "kick",   "KICK",          36, 0, 48.0f,  0.10f,   0.0f,  0.0f },
+        { "kick2",  "KICK 2",        35, 0, 42.0f,  0.16f,   0.0f,  0.0f },
+        { "snare",  "SNARE",         38, 1, 185.0f, 0.05f,  -1.0f,  0.0f },
+        { "lsnare", "LOW SNARE",     40, 1, 145.0f, 0.07f,  -1.0f,  0.0f },
+        { "chat",   "CLOSED HI-HAT", 42, 2, 1.0f,   0.025f, -5.0f, -0.25f },
+        { "ohat",   "OPEN HI-HAT",   46, 2, 1.0f,   0.17f,  -5.0f, -0.25f },
+        { "ohat2",  "OPEN HI-HAT 2", 44, 2, 1.0f,   0.30f,  -6.0f, -0.25f },
+        { "ride",   "RIDE",          51, 4, 1.27f,  0.45f,  -7.0f,  0.45f },
+        { "crash",  "CRASH",         49, 4, 1.0f,   0.55f,  -7.0f, -0.45f },
+        { "crash2", "CRASH 2",       57, 4, 1.15f,  0.70f,  -7.0f,  0.35f },
+        { "splash", "SPLASH",        55, 4, 1.45f,  0.22f,  -7.0f, -0.2f },
+        { "ftom",   "FLOOR TOM",     41, 3, 80.0f,  0.38f,  -3.0f,  0.4f },
+        { "ltom",   "LOW TOM",       45, 3, 110.0f, 0.32f,  -3.0f,  0.25f },
+        { "mtom",   "MID TOM",       47, 3, 145.0f, 0.27f,  -3.0f,  0.0f },
+        { "htom",   "HIGH TOM",      50, 3, 190.0f, 0.22f,  -3.0f, -0.3f } };
+    constexpr int numPads = 15;
+    constexpr int numVoices = 24;
 }
 
 //==============================================================================
@@ -135,155 +111,76 @@ private:
 };
 
 //==============================================================================
-class GhostKitAudioProcessor : public juce::AudioProcessor,
-                               private juce::AudioProcessorValueTreeState::Listener,
-                               private juce::AsyncUpdater
+// Listens to a metronome click (audio), finds the tempo and the accented beat.
+struct MetronomeDetector
+{
+    void prepare (double s) { sr = s; reset(); }
+    void reset()
+    {
+        fast = slow = prevIn = peak = avgPeak = 0.0f;
+        since = 1000000000; measuring = 0; count = 0; period = 0.0; beat = 0; locked = false;
+    }
+    void process (float in);
+    double phase() const { return period > 0.0 ? (double) since / period : 0.0; }   // beats since last click
+
+    double sr = 44100.0, period = 0.0;
+    bool locked = false;
+    int beat = 0;                          // 0 = downbeat
+private:
+    float fast = 0, slow = 0, prevIn = 0, peak = 0, avgPeak = 0;
+    juce::int64 since = 0;
+    int measuring = 0, count = 0;
+    std::array<double, 8> gaps {};
+};
+
+//==============================================================================
+class GhostKitAudioProcessor : public juce::AudioProcessor
 {
 public:
     GhostKitAudioProcessor();
-    ~GhostKitAudioProcessor() override;
 
-    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void prepareToPlay (double, int) override;
     void releaseResources() override {}
-    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
-
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override  { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 4.0; }
-
-    // Makes the host's own bypass button and the BYPASS button in the plugin the same switch
-    juce::AudioProcessorParameter* getBypassParameter() const override;
-
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
 
-    void getStateInformation (juce::MemoryBlock& destData) override;
-    void setStateInformation (const void* data, int sizeInBytes) override;
-
-    // Sample management (message thread only)
-    bool loadSample (int pad, const juce::File& file);
+    bool loadSample (int pad, const juce::File&);
     void clearSample (int pad);
-    juce::String getSamplePath (int pad) const;
-
-    // MIDI mapping (message thread)
-    int  getPadNote (int pad) const noexcept        { return (int) noteParams[(size_t) pad]->load(); }
-    int  getGhostNoteNumber() const noexcept        { return (int) ghostNoteParam->load(); }
-    void setLearnTarget (int target) noexcept       { learnTarget.store (target); }   // -1 off, 0..numPads-1 pad note, numPads ghost note, ccLearnBase+k CC target
-    int  getLearnTarget() const noexcept            { return learnTarget.load(); }
-    int  getCcMapping (int k) const noexcept        { return ccMap[(size_t) k].load(); }   // -1 = unmapped
-    void setCcMapping (int k, int cc);
-    void clearAllCcMappings();
-    void resetNoteMap();
+    void hitFromUi (int pad) { uiHits.fetch_or (1 << pad); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-
-    juce::MidiKeyboardState keyboardState;          // UI pads inject notes through this (channel 16, note = pad index)
     juce::AudioProcessorValueTreeState apvts;
-    std::array<std::atomic<juce::uint32>, ghostkit::numPads> padHitCounter;   // UI flash
+
+    std::atomic<int>   clockSource { 0 };   // 0 none, 1 metronome click, 2 host tempo
+    std::atomic<float> clockBpm { 0.0f };
 
 private:
-    struct Scheduled
-    {
-        bool active = false;
-        int pad = 0, velocity = 0, remaining = 0;
-        bool ghost = false;
-    };
+    void trigger (int pad, int velocity);
+    int  shapeVelocity (int pad, int velocity, double barBeats, float amount) const;
 
-    void scheduleFromMidiNote (int note, int velocity, int delaySamples);   // host MIDI: note map -> pads
-    void schedulePad (int pad, int velocity, int delaySamples);
-    void scheduleGhostNote (int delaySamples);
-    void enqueue (int pad, int velocity, int delaySamples, bool ghost);
-    void scheduleSnare (int velocity, int delaySamples);     // snare hit + auto ghosts / rudiments
-    void scheduleFloorTom (int velocity, int delaySamples);  // floor tom: expression + optional rudiment
-    int  randomGhostVelocity();
-
-    bool tryLearnNote (int note);
-    bool tryLearnCc (int cc);
-    void loadCcMapFromState();
-
-    // Advanced settings: Drummer Style presets drive the linked values; editing a linked value -> Custom
-    void parameterChanged (const juce::String& parameterID, float newValue) override;
-    void handleAsyncUpdate() override;
-    std::atomic<int>  pendingStyle { -1 };
-    std::atomic<bool> pendingCustom { false };
-    std::atomic<bool> applyingStyle { false };
-    void fire (const Scheduled& s);
-    HitParams makeHitParams (int pad, int velocity, bool ghostTrigger);
-    float bip() { return random.nextFloat() + random.nextFloat() - 1.0f; }   // triangular, -1..1
-
-    std::array<Scheduled, 64> queue;
-    int pendingCount = 0;
-
+    MetronomeDetector metronome;
+    std::atomic<float>* params[ghostkit::numPads][4] = {};    // vol, pan, tune, decay
+    std::atomic<float>* aiParam = nullptr;
     std::array<DrumVoice, ghostkit::numVoices> voices;
-    juce::uint32 voiceCounter = 0;
-
     std::array<std::shared_ptr<const SampleData>, ghostkit::numPads> samples;
     juce::SpinLock sampleLock;
     juce::AudioFormatManager formatManager;
-    juce::Random random;
-
-    std::array<juce::SmoothedValue<float>, ghostkit::numPads> padGain, padPan;
-    std::array<std::atomic<float>*, ghostkit::numPads> volParams {}, panParams {}, tuneParams {};
-    std::array<std::atomic<float>*, ghostkit::numPads> muteParams {}, soloParams {}, decayParams {}, startParams {},
-                                                       toneParams {}, vsensParams {}, chokeParams {}, noteParams {};
-    std::atomic<float>* humanizeParam   = nullptr;
-    std::atomic<float>* dynamicsParam   = nullptr;
-    std::atomic<float>* ghostLevelParam = nullptr;
-
-    std::atomic<float>* ghostEnabledParam = nullptr;
-    std::atomic<float>* ghostFreqParam    = nullptr;
-    std::atomic<float>* maxGhostsParam    = nullptr;
-    std::atomic<float>* rudimentParam     = nullptr;
-    std::atomic<float>* feelParam         = nullptr;
-    std::atomic<float>* speedParam        = nullptr;
-    std::atomic<float>* ghostVelMinParam  = nullptr;
-    std::atomic<float>* ghostVelMaxParam  = nullptr;
-    std::atomic<float>* styleParam        = nullptr;
-
-    // Advanced settings: Floor Tom
-    std::atomic<float>* floorEnabledParam = nullptr;
-    std::atomic<float>* floorProtectParam = nullptr;
-    std::atomic<float>* floorPatternParam = nullptr;
-    std::atomic<float>* floorExprParam    = nullptr;
-    std::atomic<float>* floorAccMinParam  = nullptr;
-    std::atomic<float>* floorAccMaxParam  = nullptr;
-    std::atomic<float>* floorSoftMinParam = nullptr;
-    std::atomic<float>* floorSoftMaxParam = nullptr;
-    std::atomic<float>* floorRudParam     = nullptr;
-    std::atomic<float>* floorFeelParam    = nullptr;
-    std::atomic<float>* floorSpeedParam   = nullptr;
-    std::atomic<float>* floorRudPctParam  = nullptr;
-    std::atomic<float>* floorPulseParam   = nullptr;
-    juce::int64 lastTomAt = -1000000000;      // when the last tom hit started (for fill protection)
-    int floorHitCount = 0;
-
-    std::atomic<float>* bypassParam       = nullptr;
-    std::atomic<float>* ghostNoteParam    = nullptr;
-    std::atomic<float>* midiChannelParam  = nullptr;
-
-    bool wasBypassed = false;
-    juce::MidiBuffer uiMidi;                              // notes from the on-screen pads
-
-    // MIDI learn + CC map (audio thread only writes the atomics; the message thread applies them)
-    std::atomic<int> learnTarget  { -1 };
-    std::atomic<int> learnedTarget { -1 };
-    std::atomic<int> learnedValue { 0 };
-    std::array<std::atomic<int>,   ghostkit::numCcTargets> ccMap;
-    std::array<std::atomic<float>, ghostkit::numCcTargets> ccPending;     // normalised 0..1, -1 = nothing waiting
-
+    juce::uint32 voiceCounter = 0;
+    std::atomic<int> uiHits { 0 };
     double sampleRate = 44100.0;
-    double beatSeconds = 0.5;                 // from the host tempo, 120 bpm if unknown
-    juce::int64 sampleCounter = 0;
-    juce::int64 lastExtrasAt = -1000000000;   // when the last ghost/rudiment burst started
-
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostKitAudioProcessor)
 };
